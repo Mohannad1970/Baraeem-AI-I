@@ -1,0 +1,75 @@
+name: Build Baraem Al Iman APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform and build tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build APK
+        run: |
+          set -e
+
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+
+          mkdir -p classes dex
+
+          javac --release 8 -encoding UTF-8 \
+            -classpath "$JAR" \
+            -d classes \
+            src/com/mohanad/baraemaliman/MainActivity.java
+
+          jar cf app-classes.jar -C classes .
+
+          "$BT/d8" --lib "$JAR" --min-api 23 \
+            --output dex app-classes.jar
+
+          "$BT/aapt2" link -o unsigned.apk \
+            -I "$JAR" \
+            --manifest AndroidManifest.xml
+
+          zip -j unsigned.apk dex/classes.dex
+
+          "$BT/zipalign" -f 4 unsigned.apk aligned.apk
+
+          keytool -genkeypair \
+            -keystore test-key.jks \
+            -storepass android -keypass android \
+            -alias baraem -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Baraem Al Iman, O=Mohanad Al Nabulsi"
+
+          "$BT/apksigner" sign \
+            --ks test-key.jks \
+            --ks-key-alias baraem \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out Baraem-Al-Iman.apk \
+            aligned.apk
+
+          "$BT/apksigner" verify --verbose Baraem-Al-Iman.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Baraem-Al-Iman-Android
+          path: Baraem-Al-Iman.apk
